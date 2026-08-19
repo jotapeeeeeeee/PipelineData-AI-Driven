@@ -1,0 +1,7 @@
+api:
+  url: https://statisticsoftheworld.com/api/v2/history
+  daily_limit: 1000
+ollama:
+  url: http://ollama:11434/api/generate
+  model: qwen3:8b
+reports_dir: reports

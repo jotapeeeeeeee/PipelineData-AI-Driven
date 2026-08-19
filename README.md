@@ -57,7 +57,7 @@ Ideal para equipos de datos, analistas o cualquier persona que necesite un flujo
 ## Arquitectura del Pipeline
 
 ```
-[Ingestión CSV/JSON] → [Limpieza de Datos (Pandas)] → [Transformación] → [Análisis LLM (Ollama)] → [Detección de Anomalías] → [Generación de Reportes] → [Envío Automático]
+[API statisticsoftheworld] → [Ingestión con requests] → [Limpieza/Transformación (Pandas)] → [Análisis LLM (Ollama)] → [Detección de Anomalías] → [Reportes] → [n8n/Envío]
 ```
 
 Cada etapa está desacoplada y puede ser modificada o extendida de forma independiente.
@@ -128,13 +128,19 @@ Cada etapa está desacoplada y puede ser modificada o extendida de forma indepen
 ```
 my-data-project/
 ├── data/
-│   ├── sample.csv          # Dataset de ejemplo
-│   └── raw/                # Datos sin procesar (entrada)
+│   └── sample_api_response.json # Respuesta para pruebas locales
 ├── reports/                # Reportes generados (PDF, HTML, CSV)
 ├── Dockerfile              # Construcción de la imagen de la app
 ├── docker-compose.yml      # Orquestación de servicios
-├── app.py                  # API REST y lógica principal
-├── config.yaml             # Configuración (rutas, parámetros, reglas)
+├── app.py                  # API REST y análisis con Ollama
+├── api_client.py           # Cliente statisticsoftheworld
+├── rate_limiter.py         # Límite diario UTC
+├── pipeline/
+│   ├── cleaning.py         # Validación, tipado, nulos y orden
+│   └── transformation.py   # Features derivadas y tendencia
+├── config.yaml             # Configuración base
+├── .env.example            # Variables de entorno documentadas
+├── tests/                  # Pruebas unitarias sin llamadas externas
 └── README.md               # Este documento
 ```
 
@@ -217,6 +223,31 @@ flask
 
 ## Ejemplo de Uso
 
+### Configuración de la API externa
+
+Copia `.env.example` como `.env` y sustituye `SOTW_API_KEY`. La clave se envía únicamente como cabecera `X-API-Key`; nunca se incluye en el código. `API_RATE_LIMIT` limita las llamadas de ingesta por día UTC y el contador se reinicia al cambiar la fecha.
+
+La petición esperada es `POST /analyze`:
+
+```json
+{
+  "indicator": "NY.GDP.MKTP.CD",
+  "country": "USA",
+  "question": "¿Cuál es la tendencia de los datos?"
+}
+```
+
+La app devuelve un `400` si faltan campos, un `502` si la API externa o Ollama fallan, y el resumen junto con `requests_used_today` si todo funciona.
+
+### Limpieza y transformación
+
+La respuesta `data` se convierte en un `DataFrame` y pasa por dos módulos deterministas:
+
+1. `pipeline.cleaning`: normaliza nombres, valida `year`/`value`, convierte tipos, elimina filas inválidas, deduplica por año y ordena cronológicamente.
+2. `pipeline.transformation`: calcula `value_change`, `value_change_pct`, `rolling_mean` y `value_zscore`.
+
+Estas etapas no llaman a la red, por lo que se pueden probar con el fixture de `data/sample_api_response.json` o con un `DataFrame` construido desde `data`.
+
 ### Dataset de Muestra
 
 `data/sample.csv`:
@@ -231,7 +262,7 @@ timestamp,value
 
 ### Ejecución Manual
 
-1. Clona el repositorio y navega a la carpeta.
+1. Clona el repositorio, copia `.env.example` a `.env` y configura la clave.
 2. Levanta los servicios con:
    ```bash
    docker-compose up -d
@@ -240,8 +271,10 @@ timestamp,value
    ```bash
    curl -X POST http://localhost:5000/analyze \
         -H "Content-Type: application/json" \
-        -d '{"question": "¿Cuál es la tendencia general de los datos?"}'
+        -d '{"indicator":"NY.GDP.MKTP.CD","country":"USA","question":"¿Cuál es la tendencia general de los datos?"}'
    ```
+
+      Para validar sin credenciales ni servicios externos, ejecuta `pytest`.
 
 ### Ejemplo de Output
 
