@@ -7,7 +7,7 @@ import requests
 from flask import Flask, jsonify, request
 
 from api_client import ExternalAPIError, RateLimitExceeded, fetch_data_from_api
-from pipeline import prepare_history_data
+from pipeline import detect_anomalies, generate_reports, prepare_history_data
 from pipeline.cleaning import DataSchemaError
 from rate_limiter import DailyRateLimiter
 
@@ -27,10 +27,22 @@ def analyze_data(
     raw_data = fetch_data_from_api(indicator, country, session=session, limiter=limiter)
     if raw_data.empty:
         return "La API no devolvio datos."
-    data = prepare_history_data(raw_data)
+    data = detect_anomalies(prepare_history_data(raw_data))
+    report_options = {
+        "output_dir": os.getenv("REPORTS_DIR", "reports"),
+        "indicator": indicator,
+        "country": country,
+        "question": question,
+    }
+    generate_reports(data, **report_options)
     sample = data.head(10).to_markdown(index=False)
     stats = data.describe(include="all").to_markdown()
-    prompt = f"Datos:\n{sample}\n\nEstadisticas:\n{stats}\n\nPregunta: {question}"
+    anomaly_count = int(data["is_anomaly"].sum())
+    prompt = (
+        f"Datos:\n{sample}\n\nEstadisticas:\n{stats}"
+        f"\n\nAnomalias detectadas: {anomaly_count}"
+        f"\n\nPregunta: {question}"
+    )
     ollama_url = os.getenv("OLLAMA_URL", "http://localhost:11434/api/generate")
     response = session.post(
         ollama_url,
@@ -39,7 +51,9 @@ def analyze_data(
     )
     response.raise_for_status()
     result = response.json()
-    return str(result.get("response", "No se recibio respuesta de Ollama."))
+    summary = str(result.get("response", "No se recibio respuesta de Ollama."))
+    generate_reports(data, summary=summary, **report_options)
+    return summary
 
 
 @app.post("/analyze")

@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from pathlib import Path
 from unittest.mock import Mock
 
 import pandas as pd
@@ -6,7 +7,7 @@ import pytest
 import requests
 
 from api_client import ExternalAPIError, RateLimitExceeded, fetch_data_from_api
-from pipeline import prepare_history_data
+from pipeline import detect_anomalies, generate_reports, prepare_history_data
 from pipeline.cleaning import DataSchemaError, clean_history_data
 from rate_limiter import DailyRateLimiter
 
@@ -77,3 +78,38 @@ def test_clean_and_transform_api_history():
 def test_clean_rejects_invalid_schema():
     with pytest.raises(DataSchemaError, match="missing required columns"):
         clean_history_data(pd.DataFrame({"year": [2024]}))
+
+
+def test_detect_anomalies_marks_iqr_outlier():
+    data = pd.DataFrame(
+        [
+            {"year": 2020, "value": 10},
+            {"year": 2021, "value": 11},
+            {"year": 2022, "value": 10},
+            {"year": 2023, "value": 100},
+        ]
+    )
+
+    result = detect_anomalies(data)
+
+    assert result["is_anomaly"].tolist() == [False, False, False, True]
+    assert result.loc[result["year"] == 2023, "is_iqr_anomaly"].item()
+
+
+def test_generate_reports_writes_csv_markdown_and_html(tmp_path):
+    data = detect_anomalies(
+        pd.DataFrame([{"year": 2020, "value": 10}, {"year": 2021, "value": 11}])
+    )
+
+    paths = generate_reports(
+        data,
+        output_dir=tmp_path,
+        indicator="GDP/current",
+        country="USA",
+        summary="Tendencia estable.",
+    )
+
+    assert set(paths) == {"csv", "markdown", "html"}
+    assert all(pd_path for pd_path in paths.values())
+    assert all(Path(path).exists() for path in paths.values())
+    assert "Tendencia estable." in (tmp_path / "GDP_current_USA.md").read_text(encoding="utf-8")

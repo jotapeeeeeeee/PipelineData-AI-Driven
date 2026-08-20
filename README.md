@@ -93,12 +93,14 @@ Cada etapa está desacoplada y puede ser modificada o extendida de forma indepen
 - Métodos estadísticos:
   - **Z‑score**: valores que superan 3 desviaciones estándar.
   - **IQR (Rango Intercuartílico)**: outlier si está fuera de [Q1 − 1.5·IQR, Q3 + 1.5·IQR].
-- Reglas de negocio personalizables (configurables en `config.yaml`).
+- La función `pipeline.anomalies.detect_anomalies()` añade marcas por método y una marca combinada `is_anomaly`.
+- Los umbrales se pueden modificar al invocar la función mediante `zscore_threshold` e `iqr_multiplier`.
 
 ### 6. Generación de Reportes
 - Plantillas en **Markdown** y **HTML**.
-- Inclusión de gráficos (con `matplotlib` y/o `plotly`).
-- Exportación a **PDF** y **CSV** (resumen).
+- Exportación de los datos procesados a **CSV**.
+- Cada análisis genera archivos `.md`, `.html` y `.csv` en `REPORTS_DIR` (por defecto `reports/`).
+- El reporte se genera antes de Ollama y se actualiza con el resumen del modelo cuando Ollama responde.
 - Los reportes se almacenan en `./reports/`.
 
 ### 7. Envío Automático
@@ -137,7 +139,8 @@ my-data-project/
 ├── rate_limiter.py         # Límite diario UTC
 ├── pipeline/
 │   ├── cleaning.py         # Validación, tipado, nulos y orden
-│   └── transformation.py   # Features derivadas y tendencia
+│   ├── transformation.py   # Features derivadas y tendencia
+│   └── anomalies.py        # Detección por z-score e IQR
 ├── config.yaml             # Configuración base
 ├── .env.example            # Variables de entorno documentadas
 ├── tests/                  # Pruebas unitarias sin llamadas externas
@@ -245,6 +248,8 @@ La respuesta `data` se convierte en un `DataFrame` y pasa por dos módulos deter
 
 1. `pipeline.cleaning`: normaliza nombres, valida `year`/`value`, convierte tipos, elimina filas inválidas, deduplica por año y ordena cronológicamente.
 2. `pipeline.transformation`: calcula `value_change`, `value_change_pct`, `rolling_mean` y `value_zscore`.
+3. `pipeline.anomalies`: marca anomalías por z-score e IQR y las combina en `is_anomaly`.
+4. `pipeline.reporting`: genera los reportes Markdown, HTML y CSV.
 
 Estas etapas no llaman a la red, por lo que se pueden probar con el fixture de `data/sample_api_response.json` o con un `DataFrame` construido desde `data`.
 
